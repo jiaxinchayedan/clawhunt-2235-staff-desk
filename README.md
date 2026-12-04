@@ -10,7 +10,7 @@
 
 `GET /api/mini/staff/events?date=YYYY-MM-DD`
 
-- `date` 按站点时区（`SITE_TIMEZONE`，默认 Asia/Shanghai）取 `[00:00, 次日 00:00)`，只返回 `start_at` 落在当天、属于当前 site、未软删除的活动。
+- `date` 按站点时区（`SITE_TIMEZONE`，默认 Asia/Shanghai）取 `[00:00, 次日 00:00)`，只返回活动区间与当天有交集、属于当前 site、未软删除的活动。
 - 返回 `id`、`title`、`start_at`、`end_at`、`confirmed_count`（已确认报名数）、`checked_in_count`（去重后的签到人数）。
 
 ### ② 签到名单
