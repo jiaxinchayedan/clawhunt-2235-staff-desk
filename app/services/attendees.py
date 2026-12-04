@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
+from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
@@ -23,12 +24,12 @@ def site_day_bounds(day: date) -> tuple[datetime, datetime]:
     tz = ZoneInfo(settings.site_timezone)
     try:
         start = datetime.combine(day, time.min, tzinfo=tz).astimezone(timezone.utc)
+        return start, start + timedelta(days=1)
     except (OverflowError, ValueError) as exc:
         raise HTTPException(
             status_code=422,
             detail={"error_code": "INVALID_DATE", "message": "日期超出可处理范围"},
         ) from exc
-    return start, start + timedelta(days=1)
 
 
 def get_visible_event(db: Session, viewer: Viewer, event_id: uuid.UUID) -> Event:
@@ -54,8 +55,8 @@ def list_events(db: Session, viewer: Viewer, day: date) -> dict:
         .where(
             Event.site_id == viewer.site_id,
             Event.deleted_at.is_(None),
-            Event.start_at >= start,
             Event.start_at < end,
+            Event.end_at > start,
         )
         .order_by(Event.start_at.asc(), Event.id.asc())
     ).scalars().all()
@@ -144,7 +145,14 @@ def _summary(db: Session, event_id: uuid.UUID) -> dict:
             EventSignup.deleted_at.is_(None),
         )
     ).scalar_one()
-    rate = round(checked_in / expected * 100, 1) if expected else 0.0
+    if expected:
+        rate = float(
+            (Decimal(checked_in) * 100 / Decimal(expected)).quantize(
+                Decimal("0.1"), rounding=ROUND_HALF_UP
+            )
+        )
+    else:
+        rate = 0.0
     return {"expected": int(expected), "checked_in": int(checked_in), "rate": rate}
 
 
@@ -195,6 +203,7 @@ def list_attendees(
             EventCheckin,
             and_(
                 EventCheckin.signup_id == EventSignup.id,
+                EventCheckin.event_id == event.id,
                 EventCheckin.deleted_at.is_(None),
             ),
         )

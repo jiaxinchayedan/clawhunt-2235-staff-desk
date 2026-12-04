@@ -21,7 +21,7 @@
 - 只列 `confirmed` 报名，候补（waitlisted）与待审核（pending_review）不出现。
 - `q` 对姓名、企业名、票号后 4 位做 `ILIKE '%q%'`；长度超过 50 返回 422 `QUERY_TOO_LONG`。完整票号不参与匹配。
 - 每行返回 `signup_id`、`name`、`company`、`ticket_last4`、`checked_in_at`、`method`。
-- `summary` 始终按整场活动计算，不受 `status`/`q` 影响：`expected`（应到=confirmed 数）、`checked_in`（已到=去重签到数）、`rate = round(已到/应到*100, 1)`，应到为 0 时返回 `0.0`。
+- `summary` 始终按整场活动计算，不受 `status`/`q` 影响：`expected`（应到=confirmed 数）、`checked_in`（已到=去重签到数）、`rate = 已到/应到*100 四舍五入保留 1 位小数`，应到为 0 时返回 `0.0`。
 
 ### ③ 手动补签
 
@@ -65,7 +65,7 @@ app/
   services/audit.py          # 独立事务审计
   iam/stub.py                # S2-IAM 本地桩（生产替换点）
 migrations/versions/0001_staff_console.py
-tests/                       # 5 个测试文件
+tests/                       # 6 个测试文件
 ```
 
 ## 快速开始
@@ -101,7 +101,7 @@ export TEST_DATABASE_URL="postgresql+psycopg://postgres@127.0.0.1:5432/demo2235_
 python -m pytest
 ```
 
-预期：`33 passed`。
+预期：`35 passed`。
 
 | 文件 | 对应验收标准 |
 |---|---|
@@ -110,7 +110,7 @@ python -m pytest
 | `tests/test_permissions.py` | 标准 3：会员访问三个接口均 403，管理员 200 |
 | `tests/test_privacy.py` | 标准 4：名单、补签、活动列表响应递归无联系方式键 |
 | `tests/test_events.py` | 当日活动计数、空日期、跨 site 404 |
-| `tests/test_hardening.py` | 复验回归：极端日期与 NUL 入参 422、`%`/`_` 按字面搜索、活动卡片与名单 summary 的「已到」口径一致 |
+| `tests/test_hardening.py` | 复验回归：极端日期与 NUL 入参 422、`%`/`_` 按字面搜索、活动卡片与名单 summary 的「已到」口径一致、跨零点活动两天均可见、签到率四舍五入 |
 
 ## 依赖与对接点
 
@@ -137,5 +137,5 @@ python -m pytest
 - `q` 中的 `%` 与 `_` 按普通字符匹配，不再作为通配符。
 
 - 数据库层用 PostgreSQL 16 实测；测试依赖本机实例，不依赖云服务或出境网络。
-- 当日活动按 `start_at` 落在当天判断，跨零点活动只在其开始日出现；如客户要求按「进行中」口径展示，需要另开工单确认。
+- 当日活动按「活动区间与当天有交集」判断：跨零点活动在开始日与结束日都会出现在当日列表中。
 - 名单页大小固定 30；若后续要做可配置页大小，只需改 `ATTENDEES_PAGE_SIZE`，契约不变。

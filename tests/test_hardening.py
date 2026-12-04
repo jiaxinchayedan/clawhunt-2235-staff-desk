@@ -63,3 +63,31 @@ def test_checked_in_count_matches_summary_after_status_change(client, engine):
     assert card["checked_in_count"] == 1
     assert page["summary"]["checked_in"] == 1
     assert card["checked_in_count"] == page["summary"]["checked_in"]
+
+
+def test_overnight_event_appears_on_both_days(client, engine):
+    from datetime import datetime, timedelta, timezone
+
+    start = datetime(2026, 5, 20, 15, 0, tzinfo=timezone.utc)  # 23:00 Beijing
+    end = datetime(2026, 5, 20, 17, 0, tzinfo=timezone.utc)    # 01:00 next day
+    event_id = create_event(engine, title="跨零点活动", start_at=start, end_at=end)
+
+    day1 = client.get(
+        "/api/mini/staff/events", params={"date": "2026-05-20"}, headers=STAFF_HEADERS
+    ).json()["items"]
+    day2 = client.get(
+        "/api/mini/staff/events", params={"date": "2026-05-21"}, headers=STAFF_HEADERS
+    ).json()["items"]
+    assert str(event_id) in {item["id"] for item in day1}
+    assert str(event_id) in {item["id"] for item in day2}
+
+
+def test_rate_rounds_half_up(client, engine):
+    event_id = create_event(engine, title="签到率四舍五入口径")
+    for index in range(1, 17):
+        create_signup(engine, event_id, index=index, checked_in=index == 1)
+
+    page = client.get(
+        f"/api/mini/staff/events/{event_id}/attendees", headers=STAFF_HEADERS
+    ).json()
+    assert page["summary"] == {"expected": 16, "checked_in": 1, "rate": 6.3}
