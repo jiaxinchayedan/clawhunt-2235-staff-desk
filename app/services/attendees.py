@@ -21,7 +21,13 @@ STATUS_VALUES = ("all", "checked_in", "not_checked_in")
 def site_day_bounds(day: date) -> tuple[datetime, datetime]:
     """Return the [00:00, 24:00) UTC bounds of a calendar day at the site."""
     tz = ZoneInfo(settings.site_timezone)
-    start = datetime.combine(day, time.min, tzinfo=tz).astimezone(timezone.utc)
+    try:
+        start = datetime.combine(day, time.min, tzinfo=tz).astimezone(timezone.utc)
+    except (OverflowError, ValueError) as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"error_code": "INVALID_DATE", "message": "日期超出可处理范围"},
+        ) from exc
     return start, start + timedelta(days=1)
 
 
@@ -68,12 +74,17 @@ def list_events(db: Session, viewer: Viewer, day: date) -> dict:
             .group_by(EventSignup.event_id)
         ).all()
     )
+    # Same join and filters as the attendee summary, so the "checked in"
+    # number is identical on the event card and on the attendee list.
     checked = dict(
         db.execute(
             select(EventCheckin.event_id, func.count(func.distinct(EventCheckin.signup_id)))
+            .join(EventSignup, EventSignup.id == EventCheckin.signup_id)
             .where(
                 EventCheckin.event_id.in_(ids),
                 EventCheckin.deleted_at.is_(None),
+                EventSignup.status == "confirmed",
+                EventSignup.deleted_at.is_(None),
             )
             .group_by(EventCheckin.event_id)
         ).all()
@@ -154,6 +165,11 @@ def list_attendees(
                 "message": "status 只能是 all / checked_in / not_checked_in",
             },
         )
+    if q is not None and "\x00" in q:
+        raise HTTPException(
+            status_code=422,
+            detail={"error_code": "INVALID_QUERY", "message": "q 含非法字符"},
+        )
     if q is not None and len(q) > settings.max_query_length:
         raise HTTPException(
             status_code=422,
@@ -194,12 +210,15 @@ def list_attendees(
         stmt = stmt.where(EventCheckin.id.is_(None))
 
     if q:
-        like = f"%{q}%"
+        # Treat % and _ as literal characters so a search term cannot turn
+        # into a wildcard that silently returns the whole page.
+        escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{escaped}%"
         stmt = stmt.where(
             or_(
-                EventSignup.attendee_name.ilike(like),
-                EventSignup.company_name.ilike(like),
-                func.right(EventSignup.ticket_no, 4).ilike(like),
+                EventSignup.attendee_name.ilike(like, escape="\\"),
+                EventSignup.company_name.ilike(like, escape="\\"),
+                func.right(EventSignup.ticket_no, 4).ilike(like, escape="\\"),
             )
         )
 

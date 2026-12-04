@@ -40,7 +40,7 @@
 
 **分页稳定性**：游标是 `(created_at, id)` 的 base64url 编码，SQL 用行值比较 `(created_at, id) > (?, ?)`，翻页期间有人新增报名也不会重复或漏行；不使用 OFFSET。
 
-**筛选**：`checked_in` 用 `EXISTS` 语义（`EventCheckin.id IS NOT NULL`），`not_checked_in` 用 `NOT EXISTS`（`IS NULL`），两者与 `all` 共用同一份 confirmed 基础集。
+**筛选**：左连接签到表后判空（等价于 `EXISTS` / `NOT EXISTS` 语义：`EventCheckin.id IS [NOT] NULL`），两者与 `all` 共用同一份 confirmed 基础集。
 
 **统计口径**：`checked_in_count` 与 `summary.checked_in` 都用 `COUNT(DISTINCT signup_id)`，同一报名不会因重复数据被算两次。
 
@@ -101,7 +101,7 @@ export TEST_DATABASE_URL="postgresql+psycopg://postgres@127.0.0.1:5432/demo2235_
 python -m pytest
 ```
 
-预期：`29 passed`。
+预期：`33 passed`。
 
 | 文件 | 对应验收标准 |
 |---|---|
@@ -110,6 +110,7 @@ python -m pytest
 | `tests/test_permissions.py` | 标准 3：会员访问三个接口均 403，管理员 200 |
 | `tests/test_privacy.py` | 标准 4：名单、补签、活动列表响应递归无联系方式键 |
 | `tests/test_events.py` | 当日活动计数、空日期、跨 site 404 |
+| `tests/test_hardening.py` | 复验回归：极端日期与 NUL 入参 422、`%`/`_` 按字面搜索、活动卡片与名单 summary 的「已到」口径一致 |
 
 ## 依赖与对接点
 
@@ -131,6 +132,9 @@ python -m pytest
 扫码签到接口（见同模块 S3-MINI-059）、小程序签到页与样式、离线签到同步、导出报表、会员联系方式展示。
 
 ## 已知边界
+
+- `date` 超出时区换算范围（如 `0001-01-01`）返回 422 `INVALID_DATE`；`q` 含 NUL 返回 422 `INVALID_QUERY`。
+- `q` 中的 `%` 与 `_` 按普通字符匹配，不再作为通配符。
 
 - 数据库层用 PostgreSQL 16 实测；测试依赖本机实例，不依赖云服务或出境网络。
 - 当日活动按 `start_at` 落在当天判断，跨零点活动只在其开始日出现；如客户要求按「进行中」口径展示，需要另开工单确认。
